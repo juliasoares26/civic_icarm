@@ -199,16 +199,6 @@ eq_sex <- civic_equity_summary(fair_sex)
 cat("\n=== Equity summary (sex) ===\n")
 print(eq_sex)
 
-## IMPORTANT: civic_equity_summary(fair_sex) reports min_dp_ratio = 1 and
-## disparate_impact_pass = TRUE for this audit. That does NOT match the
-## conventional four-fifths disadvantaged/reference-group ratio computed
-## directly from fair_sex$rate_pos below (~0.30, a FAIL). We could not
-## determine from the package documentation what internal quantity
-## min_dp_ratio actually returns for a two-group audit, and it visibly
-## disagrees with the group rates in the same fair_sex object, so it is
-## NOT used as this chapter's disparate-impact conclusion. The explicit
-## calculation below is used instead for every DP-ratio statement in the
-## manuscript (Table 4 / Section 5.2 / audit notes / scorecard notes).
 rate_pos_female <- fair_sex$rate_pos[fair_sex$Group == "Female"]
 rate_pos_male   <- fair_sex$rate_pos[fair_sex$Group == "Male"]
 di_ratio_sex    <- rate_pos_female / rate_pos_male
@@ -242,16 +232,6 @@ p_fair_race_dp  <- civic_plot_fairness(
 eq_race <- civic_equity_summary(fair_race)
 cat("\n=== Equity summary (race) ===\n")
 print(eq_race)
-
-## IMPORTANT (same caveat as for sex above): p_fair_race_dp, produced by
-## civic_plot_fairness(fair_race, metric = "dp_ratio", ref_line = 0.8),
-## plots civic.icarm's internal dp_ratio composite (Non-White = 1,
-## White ~ 1.75 in the executed run), which places BOTH groups above the
-## 0.8 reference line. This does NOT match, and should not be read as,
-## the conventional four-fifths disadvantaged/reference-group ratio
-## computed explicitly below (di_ratio_race ~ 0.51, a FAIL). The plot
-## panel is NOT used as this chapter's race disparate-impact conclusion;
-## the explicit calculation immediately below is used instead.
 
 ## Explicit DI ratio for race, same rationale as sex above.
 rate_pos_nonwhite <- fair_race$rate_pos[fair_race$Group == "Non-White"]
@@ -389,10 +369,6 @@ save_fig(p_importance,    "importance")
 cat("\nAll figures saved as PDF.\n")
 
 ## 15. Extra figures (beyond the chapter) 
-## These complement the audit above: per-group calibration (the
-## "Extensions" idea from the chapter, now actually implemented),
-## per-group threshold sweeps, predicted-probability distributions,
-## and a sex x race base-rate heatmap.
 
 ## 15.1 Per-group calibration: sex 
 cal_male   <- civic_calibrate(m_logit, subset(test, sex == "Male"),
