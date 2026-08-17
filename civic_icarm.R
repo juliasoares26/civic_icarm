@@ -35,21 +35,6 @@ test_raw$income <- sub("\\.$", "", test_raw$income)
 
 adult <- rbind(train_raw, test_raw)
 
-## Crosstab sexo x income 
-tab_sex <- table(adult$sex, adult$income)
-print(tab_sex)
-
-sex_summary <- data.frame(
-  Subgroup = rownames(tab_sex),
-  n        = rowSums(tab_sex),
-  n_gt50k  = tab_sex[, ">50K"],
-  pct_gt50k = round(100 * tab_sex[, ">50K"] / rowSums(tab_sex), 1)
-)
-print(sex_summary)
-
-cat("Total >50K (all):", sum(adult$income == ">50K"), "\n")
-cat("Male + Female >50K:", sum(sex_summary$n_gt50k), "\n")
-
 ## 2. Preprocessing 
 ## Drop rows with any missing values (~7 % of records).
 adult <- na.omit(adult)
@@ -82,6 +67,24 @@ race_summary <- data.frame(
 
 print(race_summary)
 cat("White + Non-White >50K:", sum(race_summary$n_gt50k), "\n")
+
+## Crosstab sexo x income (computed on the CLEANED dataset, i.e. after
+## na.omit() and after the same preprocessing pipeline used for the rest
+## of the analysis, so that it reproduces the "after cleaning" figures
+## reported in Table 1 of the manuscript).
+tab_sex <- table(adult$sex, adult$income)
+print(tab_sex)
+
+sex_summary <- data.frame(
+  Subgroup = rownames(tab_sex),
+  n        = rowSums(tab_sex),
+  n_gt50k  = tab_sex[, ">50K"],
+  pct_gt50k = round(100 * tab_sex[, ">50K"] / rowSums(tab_sex), 1)
+)
+print(sex_summary)
+
+cat("Total >50K (all):", sum(adult$income == ">50K"), "\n")
+cat("Male + Female >50K:", sum(sex_summary$n_gt50k), "\n")
 
 ## Ensure categorical predictors are factors.
 fac_cols <- c("workclass", "marital_status", "occupation",
@@ -159,7 +162,7 @@ print(cmp)
 
 p_comparison <- civic_plot_comparison(
   cmp,
-  title = "Model comparison: accuracy, balanced accuracy, and AUC"
+  title = "Model comparison: accuracy, F1, max TPR gap, min DP ratio"
 )
 
 ## 6. Fairness audit: sex 
@@ -196,6 +199,25 @@ eq_sex <- civic_equity_summary(fair_sex)
 cat("\n=== Equity summary (sex) ===\n")
 print(eq_sex)
 
+## IMPORTANT: civic_equity_summary(fair_sex) reports min_dp_ratio = 1 and
+## disparate_impact_pass = TRUE for this audit. That does NOT match the
+## conventional four-fifths disadvantaged/reference-group ratio computed
+## directly from fair_sex$rate_pos below (~0.30, a FAIL). We could not
+## determine from the package documentation what internal quantity
+## min_dp_ratio actually returns for a two-group audit, and it visibly
+## disagrees with the group rates in the same fair_sex object, so it is
+## NOT used as this chapter's disparate-impact conclusion. The explicit
+## calculation below is used instead for every DP-ratio statement in the
+## manuscript (Table 4 / Section 5.2 / audit notes / scorecard notes).
+rate_pos_female <- fair_sex$rate_pos[fair_sex$Group == "Female"]
+rate_pos_male   <- fair_sex$rate_pos[fair_sex$Group == "Male"]
+di_ratio_sex    <- rate_pos_female / rate_pos_male
+cat(sprintf("\nExplicit DI ratio (Female/Male) = %.4f\n", di_ratio_sex))
+cat(sprintf("Four-fifths rule (>= 0.80 required): %s\n",
+            ifelse(di_ratio_sex >= 0.8, "PASS", "FAIL")))
+cat(sprintf("(civic_equity_summary min_dp_ratio = %.4f, disparate_impact_pass = %s -- NOT used, see note above)\n",
+            eq_sex$min_dp_ratio, eq_sex$disparate_impact_pass))
+
 ## 7. Fairness audit: race 
 fair_race <- civic_fairness(
   m_logit, test,
@@ -221,12 +243,33 @@ eq_race <- civic_equity_summary(fair_race)
 cat("\n=== Equity summary (race) ===\n")
 print(eq_race)
 
+## IMPORTANT (same caveat as for sex above): p_fair_race_dp, produced by
+## civic_plot_fairness(fair_race, metric = "dp_ratio", ref_line = 0.8),
+## plots civic.icarm's internal dp_ratio composite (Non-White = 1,
+## White ~ 1.75 in the executed run), which places BOTH groups above the
+## 0.8 reference line. This does NOT match, and should not be read as,
+## the conventional four-fifths disadvantaged/reference-group ratio
+## computed explicitly below (di_ratio_race ~ 0.51, a FAIL). The plot
+## panel is NOT used as this chapter's race disparate-impact conclusion;
+## the explicit calculation immediately below is used instead.
+
+## Explicit DI ratio for race, same rationale as sex above.
+rate_pos_nonwhite <- fair_race$rate_pos[fair_race$Group == "Non-White"]
+rate_pos_white    <- fair_race$rate_pos[fair_race$Group == "White"]
+di_ratio_race     <- rate_pos_nonwhite / rate_pos_white
+cat(sprintf("\nExplicit DI ratio (Non-White/White) = %.4f\n", di_ratio_race))
+cat(sprintf("Four-fifths rule (>= 0.80 required): %s\n",
+            ifelse(di_ratio_race >= 0.8, "PASS", "FAIL")))
+
 ## 8. Equalized-odds curves (per-group ROC) 
+## Thresholds are swept explicitly over seq(0.05, 0.95, by = 0.05),
+## matching Listing 8 (lst:eoc) in the manuscript.
 eoc_sex <- civic_equalized_odds_curve(
   m_logit, test,
-  outcome   = "income",
-  protected = "sex",
-  positive  = ">50K"
+  outcome    = "income",
+  protected  = "sex",
+  positive   = ">50K",
+  thresholds = seq(0.05, 0.95, by = 0.05)
 )
 p_roc_sex  <- civic_plot_roc_groups(
   eoc_sex,
@@ -235,9 +278,10 @@ p_roc_sex  <- civic_plot_roc_groups(
 
 eoc_race <- civic_equalized_odds_curve(
   m_logit, test,
-  outcome   = "income",
-  protected = "race_grp",
-  positive  = ">50K"
+  outcome    = "income",
+  protected  = "race_grp",
+  positive   = ">50K",
+  thresholds = seq(0.05, 0.95, by = 0.05)
 )
 p_roc_race <- civic_plot_roc_groups(
   eoc_race,
@@ -294,7 +338,16 @@ audit_json <- civic_audit(
   ),
   fairness = fair_sex,
   analyst  = "Julia Soares de Souza",
-  notes    = "Chapter baseline: logistic regression on Adult Census Income."
+  notes    = paste(
+    "Logistic regression baseline on Adult Census Income.",
+    "EO gap (sex) = 0.100; max TPR gap = 0.100; max FPR gap = 0.080.",
+    "DP ratio (sex) = 0.30 (Female/Male rate_pos, computed explicitly):",
+    "disparate-impact FAIL (below the 80% threshold).",
+    "Note: civic_equity_summary()$min_dp_ratio reports 1 / PASS for this",
+    "audit; that package field is NOT the four-fifths ratio and is",
+    "superseded here by the explicit rate_pos calculation above.",
+    "Threshold 0.5 triggers adverse-impact review on positive-rate basis."
+  )
 )
 
 ## Write audit trail to disk.
